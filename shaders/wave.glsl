@@ -76,16 +76,16 @@ WaveSample evaluateWave(vec2 position, float time, float amplitude)
         wave, position, time, amplitude, vec2(-0.2, 1.0), 3.4, 0.66, 0.27, 0.70, 2.0
     );
     addGerstnerWave(
-        wave, position, time, amplitude, vec2(0.8, 0.6), 2.5, 0.80, 0.10, 0.65, 3.0
+        wave, position, time, amplitude, vec2(0.3, 0.1), 2.5, 0.80, 0.10, 0.65, 3.0
     );
     addGerstnerWave(
         wave, position, time, amplitude, vec2(-0.2, 1.0), 3.4, 0.66, 0.27, 0.70, 4.0
     );
     addGerstnerWave(
-        wave, position, time, amplitude, vec2(0.8, 0.6), 3.5, 0.80, 0.10, 0.65, 5.0
+        wave, position, time, amplitude, vec2(-0.8, 0.6), 3.5, 0.80, 0.10, 0.65, 5.0
     );
     addGerstnerWave(
-        wave, position, time, amplitude, vec2(-0.2, 1.0), 3.4, 0.66, 0.27, 0.70, 6.0
+        wave, position, time, amplitude, vec2(-0.2, 0.0), 3.4, 0.66, 0.27, 0.70, 6.0
     );
 
     return wave;

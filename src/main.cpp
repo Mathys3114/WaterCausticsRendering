@@ -15,9 +15,9 @@
 
 namespace {
 
-constexpr GLuint waterGridSubdivisions = 300;
-constexpr float waterGridHalfExtent = 5.0F;
-constexpr GLsizei causticMapResolution = 512;
+constexpr GLuint waterGridSubdivisions = 400;
+constexpr float waterGridHalfExtent = 8.0F;
+constexpr GLsizei causticMapResolution = 1024;
 constexpr float waterWaveAmplitude = 0.18F;
 constexpr float floorHeight = -2.5F;
 
@@ -194,6 +194,90 @@ void framebufferSizeCallback(GLFWwindow*, int width, int height)
     glViewport(0, 0, width, height);
 }
 
+enum class CameraPreset {
+    ThreeQuarter,
+    Top,
+    Front,
+    Side
+};
+
+struct CameraState {
+    CameraPreset preset = CameraPreset::ThreeQuarter;
+};
+
+struct CameraSettings {
+    glm::vec3 position;
+    glm::vec3 target;
+    glm::vec3 up;
+};
+
+CameraSettings getCameraSettings(CameraPreset preset)
+{
+    switch (preset) {
+    case CameraPreset::Top:
+        return {
+            glm::vec3(0.0F, 20.0F, 0.0F),
+            glm::vec3(0.0F, 0.0F, 0.0F),
+            glm::vec3(0.0F, 0.0F, -1.0F)
+        };
+    case CameraPreset::Front:
+        return {
+            glm::vec3(0.0F, 4.0F, 16.0F),
+            glm::vec3(0.0F, -0.8F, 0.0F),
+            glm::vec3(0.0F, 1.0F, 0.0F)
+        };
+    case CameraPreset::Side:
+        return {
+            glm::vec3(16.0F, 4.0F, 0.0F),
+            glm::vec3(0.0F, -0.8F, 0.0F),
+            glm::vec3(0.0F, 1.0F, 0.0F)
+        };
+    case CameraPreset::ThreeQuarter:
+    default:
+        return {
+            glm::vec3(5.0F, 5.0F, 8.0F),
+            glm::vec3(1.0F, -1.0F, 0.0F),
+            glm::vec3(0.0F, 1.0F, 0.0F)
+        };
+    }
+}
+
+void cameraKeyCallback(GLFWwindow* window, int key, int, int action, int)
+{
+    if (action != GLFW_PRESS) {
+        return;
+    }
+
+    auto* cameraState = static_cast<CameraState*>(glfwGetWindowUserPointer(window));
+    if (cameraState == nullptr) {
+        return;
+    }
+
+    const char* presetTitle = nullptr;
+    switch (key) {
+    case GLFW_KEY_1:
+        cameraState->preset = CameraPreset::ThreeQuarter;
+        presetTitle = "WaterCausticsRendering - Three-quarter view";
+        break;
+    case GLFW_KEY_2:
+        cameraState->preset = CameraPreset::Top;
+        presetTitle = "WaterCausticsRendering - Top view";
+        break;
+    case GLFW_KEY_3:
+        cameraState->preset = CameraPreset::Front;
+        presetTitle = "WaterCausticsRendering - Front view";
+        break;
+    case GLFW_KEY_4:
+        cameraState->preset = CameraPreset::Side;
+        presetTitle = "WaterCausticsRendering - Side view";
+        break;
+    default:
+        return;
+    }
+
+    glfwSetWindowTitle(window, presetTitle);
+}
+
 }
 
 int main()
@@ -230,6 +314,11 @@ int main()
         glfwTerminate();
         return EXIT_FAILURE;
     }
+
+    CameraState cameraState;
+    glfwSetWindowUserPointer(window, &cameraState);
+    glfwSetKeyCallback(window, cameraKeyCallback);
+    glfwSetWindowTitle(window, "WaterCausticsRendering - Three-quarter view (1-4)");
 
     glfwMakeContextCurrent(window);
     glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
@@ -347,7 +436,6 @@ int main()
         glm::vec3(0.0F, floorHeight, 0.0F)
     );
     const glm::mat3 floorNormalMatrix = glm::inverseTranspose(glm::mat3(floorModel));
-    const glm::vec3 cameraPosition(5.0F, 5.0F, 8.0F);
     const glm::vec3 lightDirection = glm::normalize(glm::vec3(-0.4F, 0.8F, 0.1F));
     const glm::vec2 causticBoundsMin(-waterGridHalfExtent);
     const glm::vec2 causticBoundsMax(waterGridHalfExtent);
@@ -357,12 +445,6 @@ int main()
         / static_cast<float>(causticMapResolution * causticMapResolution);
     const float pointSize = gridSpacing * causticMapResolution
         / (causticBoundsMax.x - causticBoundsMin.x) * 1.2F;
-    const glm::mat4 view = glm::lookAt(
-        cameraPosition,
-        glm::vec3(0.0F, -0.5F, 0.0F),
-        glm::vec3(0.0F, 1.0F, 0.0F)
-    );
-
     GLuint vertexArray = 0;
     GLuint vertexBuffer = 0;
     GLuint indexBuffer = 0;
@@ -431,9 +513,7 @@ int main()
     glEnable(GL_PROGRAM_POINT_SIZE);
 
     glUseProgram(shaderProgram);
-    glUniformMatrix4fv(viewLocation, 1, GL_FALSE, glm::value_ptr(view));
     glUniform3fv(lightDirectionLocation, 1, glm::value_ptr(lightDirection));
-    glUniform3fv(cameraPositionLocation, 1, glm::value_ptr(cameraPosition));
 
     while (glfwWindowShouldClose(window) == GLFW_FALSE) {
         glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
@@ -474,7 +554,11 @@ int main()
                 0.1F,
                 100.0F
             );
+            const CameraSettings camera = getCameraSettings(cameraState.preset);
+            const glm::mat4 view = glm::lookAt(camera.position, camera.target, camera.up);
             glUniformMatrix4fv(projectionLocation, 1, GL_FALSE, glm::value_ptr(projection));
+            glUniformMatrix4fv(viewLocation, 1, GL_FALSE, glm::value_ptr(view));
+            glUniform3fv(cameraPositionLocation, 1, glm::value_ptr(camera.position));
         }
 
         glClearColor(0.02F, 0.04F, 0.08F, 1.0F);
