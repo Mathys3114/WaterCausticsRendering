@@ -22,20 +22,14 @@ out float photonFlux;
 void main()
 {
     WaveSample wave = evaluateWave(position.xz, time, waveAmplitude);
-    vec3 displacedPosition = position;
-    displacedPosition.y += wave.height;
-
-    vec3 objectNormal = normalize(vec3(
-        -wave.heightGradient.x,
-        1.0,
-        -wave.heightGradient.y
-    ));
+    vec3 displacedPosition = position + wave.displacement;
+    vec3 objectNormal = normalize(cross(wave.tangentZ, wave.tangentX));
 
     vec4 worldPositionHomogeneous = model * vec4(displacedPosition, 1.0);
     vec3 worldPosition = worldPositionHomogeneous.xyz;
     vec3 worldNormal = normalize(normalMatrix * objectNormal);
-    vec3 worldTangentX = mat3(model) * vec3(1.0, wave.heightGradient.x, 0.0);
-    vec3 worldTangentZ = mat3(model) * vec3(0.0, wave.heightGradient.y, 1.0);
+    vec3 worldTangentX = mat3(model) * wave.tangentX;
+    vec3 worldTangentZ = mat3(model) * wave.tangentZ;
 
     vec3 light = normalize(lightDirection);
     float incidentCosine = max(dot(worldNormal, light), 0.0);

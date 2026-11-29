@@ -15,11 +15,11 @@
 
 namespace {
 
-constexpr GLuint waterGridSubdivisions = 100;
+constexpr GLuint waterGridSubdivisions = 300;
 constexpr float waterGridHalfExtent = 5.0F;
 constexpr GLsizei causticMapResolution = 512;
-constexpr float waterWaveAmplitude = 0.28F;
-constexpr float floorHeight = -1.5F;
+constexpr float waterWaveAmplitude = 0.18F;
+constexpr float floorHeight = -2.5F;
 
 bool loadShaderSource(const std::string& path, std::string& source)
 {
@@ -348,7 +348,7 @@ int main()
     );
     const glm::mat3 floorNormalMatrix = glm::inverseTranspose(glm::mat3(floorModel));
     const glm::vec3 cameraPosition(5.0F, 5.0F, 8.0F);
-    const glm::vec3 lightDirection = glm::normalize(glm::vec3(-0.4F, 0.3F, 0.1F));
+    const glm::vec3 lightDirection = glm::normalize(glm::vec3(-0.4F, 0.8F, 0.1F));
     const glm::vec2 causticBoundsMin(-waterGridHalfExtent);
     const glm::vec2 causticBoundsMax(waterGridHalfExtent);
     const float gridSpacing = (2.0F * waterGridHalfExtent) / waterGridSubdivisions;
@@ -356,10 +356,10 @@ int main()
     const float texelWorldArea = causticBoundsSize.x * causticBoundsSize.y
         / static_cast<float>(causticMapResolution * causticMapResolution);
     const float pointSize = gridSpacing * causticMapResolution
-        / (causticBoundsMax.x - causticBoundsMin.x) * 2.2F;
+        / (causticBoundsMax.x - causticBoundsMin.x) * 1.2F;
     const glm::mat4 view = glm::lookAt(
         cameraPosition,
-        glm::vec3(0.0F, -0.65F, 0.0F),
+        glm::vec3(0.0F, -0.5F, 0.0F),
         glm::vec3(0.0F, 1.0F, 0.0F)
     );
 
@@ -422,7 +422,7 @@ int main()
     glUniform2fv(causticsBoundsMaxLocation, 1.0F, glm::value_ptr(causticBoundsMax));
     glUniform1f(surfaceCellAreaLocation, gridSpacing * gridSpacing);
     glUniform1f(pointSizeLocation, pointSize);
-    glUniform1f(lightIntensityLocation, 2.0F);
+    glUniform1f(lightIntensityLocation, 1.0F);
     glUniform1f(texelWorldAreaLocation, texelWorldArea);
 
     glEnable(GL_DEPTH_TEST);

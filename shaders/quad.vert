@@ -17,10 +17,8 @@ out vec3 worldNormal;
 void main()
 {
     WaveSample wave = evaluateWave(position.xz, time, waveAmplitude);
-    vec3 displacedPosition = position;
-    displacedPosition.y += wave.height;
-
-    vec3 objectNormal = normalize(vec3(-wave.heightGradient.x, 1.0, -wave.heightGradient.y));
+    vec3 displacedPosition = position + wave.displacement;
+    vec3 objectNormal = normalize(cross(wave.tangentZ, wave.tangentX));
 
     vec4 worldPositionHomogeneous = model * vec4(displacedPosition, 1.0);
     worldPosition = worldPositionHomogeneous.xyz;
