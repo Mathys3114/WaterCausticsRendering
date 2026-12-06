@@ -9,6 +9,8 @@ uniform float waveAmplitude;
 uniform vec3 lightDirection;
 uniform float refractiveIndexRatio;
 uniform float receiverHeight;
+uniform vec3 occluderMin;
+uniform vec3 occluderMax;
 uniform vec2 causticBoundsMin;
 uniform vec2 causticBoundsMax;
 uniform float surfaceCellArea;
@@ -18,6 +20,28 @@ uniform float lightIntensity;
 out float photonFlux;
 
 #include "wave.glsl"
+
+bool rayIntersectsOccluder(vec3 origin, vec3 direction, out float hitDistance)
+{
+    float nearDistance = 0.0;
+    float farDistance = 1e20;
+
+    for (int axis = 0; axis < 3; ++axis) {
+        if (abs(direction[axis]) < 0.000001) {
+            if (origin[axis] < occluderMin[axis] || origin[axis] > occluderMax[axis]) {
+                return false;
+            }
+        } else {
+            float firstIntersection = (occluderMin[axis] - origin[axis]) / direction[axis];
+            float secondIntersection = (occluderMax[axis] - origin[axis]) / direction[axis];
+            nearDistance = max(nearDistance, min(firstIntersection, secondIntersection));
+            farDistance = min(farDistance, max(firstIntersection, secondIntersection));
+        }
+    }
+
+    hitDistance = nearDistance;
+    return nearDistance <= farDistance && farDistance > 0.0;
+}
 
 void main()
 {
@@ -43,8 +67,24 @@ void main()
         return;
     }
 
+    float distanceToOccluder;
+    if (rayIntersectsOccluder(worldPosition, light, distanceToOccluder)) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        gl_PointSize = 0.0;
+        photonFlux = 0.0;
+        return;
+    }
+
     float distanceToReceiver = (receiverHeight - worldPosition.y) / transmitted.y;
     if (distanceToReceiver <= 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        gl_PointSize = 0.0;
+        photonFlux = 0.0;
+        return;
+    }
+
+    if (rayIntersectsOccluder(worldPosition, transmitted, distanceToOccluder)
+        && distanceToOccluder < distanceToReceiver) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         gl_PointSize = 0.0;
         photonFlux = 0.0;

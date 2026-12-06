@@ -9,7 +9,7 @@ out float causticEnergy;
 
 void main()
 {
-    const float sigma = 0.25;
+    const float sigma = 0.8;
     const float twoPi = 6.2831853;
     vec2 offset = gl_PointCoord - vec2(0.5);
     float gaussianWeight = exp(-dot(offset, offset) / (2.0 * sigma * sigma));

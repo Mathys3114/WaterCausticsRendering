@@ -15,11 +15,12 @@
 
 namespace {
 
-constexpr GLuint waterGridSubdivisions = 400;
+constexpr GLuint waterGridSubdivisions = 500;
 constexpr float waterGridHalfExtent = 8.0F;
-constexpr GLsizei causticMapResolution = 1024;
-constexpr float waterWaveAmplitude = 0.18F;
+constexpr GLsizei causticMapResolution = 512;
+constexpr float waterWaveAmplitude = 0.2F;
 constexpr float floorHeight = -2.5F;
+constexpr float testCubeHalfExtent = 0.75F;
 
 bool loadShaderSource(const std::string& path, std::string& source)
 {
@@ -189,6 +190,72 @@ GridMesh createFlatGrid()
     return mesh;
 }
 
+std::vector<GLfloat> createCubeVertices(float halfExtent)
+{
+    const glm::vec3 faces[6][4] = {
+        {
+            {-halfExtent, halfExtent, -halfExtent},
+            {-halfExtent, halfExtent, halfExtent},
+            {halfExtent, halfExtent, halfExtent},
+            {halfExtent, halfExtent, -halfExtent}
+        },
+        {
+            {-halfExtent, -halfExtent, halfExtent},
+            {-halfExtent, -halfExtent, -halfExtent},
+            {halfExtent, -halfExtent, -halfExtent},
+            {halfExtent, -halfExtent, halfExtent}
+        },
+        {
+            {halfExtent, -halfExtent, -halfExtent},
+            {halfExtent, halfExtent, -halfExtent},
+            {halfExtent, halfExtent, halfExtent},
+            {halfExtent, -halfExtent, halfExtent}
+        },
+        {
+            {-halfExtent, -halfExtent, halfExtent},
+            {-halfExtent, halfExtent, halfExtent},
+            {-halfExtent, halfExtent, -halfExtent},
+            {-halfExtent, -halfExtent, -halfExtent}
+        },
+        {
+            {halfExtent, -halfExtent, halfExtent},
+            {halfExtent, halfExtent, halfExtent},
+            {-halfExtent, halfExtent, halfExtent},
+            {-halfExtent, -halfExtent, halfExtent}
+        },
+        {
+            {-halfExtent, -halfExtent, -halfExtent},
+            {-halfExtent, halfExtent, -halfExtent},
+            {halfExtent, halfExtent, -halfExtent},
+            {halfExtent, -halfExtent, -halfExtent}
+        }
+    };
+    const glm::vec3 normals[] = {
+        {0.0F, 1.0F, 0.0F},
+        {0.0F, -1.0F, 0.0F},
+        {1.0F, 0.0F, 0.0F},
+        {-1.0F, 0.0F, 0.0F},
+        {0.0F, 0.0F, 1.0F},
+        {0.0F, 0.0F, -1.0F}
+    };
+    constexpr GLuint triangleIndices[] = {0, 1, 2, 0, 2, 3};
+
+    std::vector<GLfloat> vertices;
+    vertices.reserve(6 * 6 * 6);
+    for (GLuint face = 0; face < 6; ++face) {
+        for (const GLuint index : triangleIndices) {
+            const glm::vec3& position = faces[face][index];
+            const glm::vec3& normal = normals[face];
+            vertices.insert(vertices.end(), {
+                position.x, position.y, position.z,
+                normal.x, normal.y, normal.z
+            });
+        }
+    }
+
+    return vertices;
+}
+
 void framebufferSizeCallback(GLFWwindow*, int width, int height)
 {
     glViewport(0, 0, width, height);
@@ -203,6 +270,7 @@ enum class CameraPreset {
 
 struct CameraState {
     CameraPreset preset = CameraPreset::ThreeQuarter;
+    bool showWaterSurface = true;
 };
 
 struct CameraSettings {
@@ -222,8 +290,8 @@ CameraSettings getCameraSettings(CameraPreset preset)
         };
     case CameraPreset::Front:
         return {
-            glm::vec3(0.0F, 4.0F, 16.0F),
-            glm::vec3(0.0F, -0.8F, 0.0F),
+            glm::vec3(0.0F, 1.0F, 16.0F),
+            glm::vec3(0.0F, -0.0F, 0.0F),
             glm::vec3(0.0F, 1.0F, 0.0F)
         };
     case CameraPreset::Side:
@@ -250,6 +318,17 @@ void cameraKeyCallback(GLFWwindow* window, int key, int, int action, int)
 
     auto* cameraState = static_cast<CameraState*>(glfwGetWindowUserPointer(window));
     if (cameraState == nullptr) {
+        return;
+    }
+
+    if (key == GLFW_KEY_SPACE) {
+        cameraState->showWaterSurface = !cameraState->showWaterSurface;
+        glfwSetWindowTitle(
+            window,
+            cameraState->showWaterSurface
+                ? "WaterCausticsRendering - Water visible"
+                : "WaterCausticsRendering - Water hidden"
+        );
         return;
     }
 
@@ -318,7 +397,7 @@ int main()
     CameraState cameraState;
     glfwSetWindowUserPointer(window, &cameraState);
     glfwSetKeyCallback(window, cameraKeyCallback);
-    glfwSetWindowTitle(window, "WaterCausticsRendering - Three-quarter view (1-4)");
+    glfwSetWindowTitle(window, "WaterCausticsRendering - Three-quarter view (1-4, Space: water)");
 
     glfwMakeContextCurrent(window);
     glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
@@ -350,6 +429,7 @@ int main()
     const GLint projectionLocation = glGetUniformLocation(shaderProgram, "projection");
     const GLint timeLocation = glGetUniformLocation(shaderProgram, "time");
     const GLint normalMatrixLocation = glGetUniformLocation(shaderProgram, "normalMatrix");
+    const GLint useVertexNormalsLocation = glGetUniformLocation(shaderProgram, "useVertexNormals");
     const GLint lightDirectionLocation = glGetUniformLocation(shaderProgram, "lightDirection");
     const GLint cameraPositionLocation = glGetUniformLocation(shaderProgram, "cameraPosition");
     const GLint waveAmplitudeLocation = glGetUniformLocation(shaderProgram, "waveAmplitude");
@@ -361,7 +441,8 @@ int main()
     const GLint causticBoundsMinLocation = glGetUniformLocation(shaderProgram, "causticBoundsMin");
     const GLint causticBoundsMaxLocation = glGetUniformLocation(shaderProgram, "causticBoundsMax");
     if (modelLocation < 0 || viewLocation < 0 || projectionLocation < 0 || timeLocation < 0
-        || normalMatrixLocation < 0 || lightDirectionLocation < 0 || cameraPositionLocation < 0
+        || normalMatrixLocation < 0 || useVertexNormalsLocation < 0
+        || lightDirectionLocation < 0 || cameraPositionLocation < 0
         || waveAmplitudeLocation < 0 || surfaceColorLocation < 0 || surfaceOpacityLocation < 0
         || specularStrengthLocation < 0 || causticStrengthLocation < 0 || causticsMapLocation < 0
         || causticBoundsMinLocation < 0 || causticBoundsMaxLocation < 0) {
@@ -383,6 +464,8 @@ int main()
         "refractiveIndexRatio"
     );
     const GLint receiverHeightLocation = glGetUniformLocation(causticsProgram, "receiverHeight");
+    const GLint occluderMinLocation = glGetUniformLocation(causticsProgram, "occluderMin");
+    const GLint occluderMaxLocation = glGetUniformLocation(causticsProgram, "occluderMax");
     const GLint causticsBoundsMinLocation = glGetUniformLocation(
         causticsProgram,
         "causticBoundsMin"
@@ -398,6 +481,7 @@ int main()
     if (causticModelLocation < 0 || causticNormalMatrixLocation < 0 || causticTimeLocation < 0
         || causticWaveAmplitudeLocation < 0 || causticLightDirectionLocation < 0
         || refractiveIndexRatioLocation < 0 || receiverHeightLocation < 0
+        || occluderMinLocation < 0 || occluderMaxLocation < 0
         || causticsBoundsMinLocation < 0 || causticsBoundsMaxLocation < 0
         || surfaceCellAreaLocation < 0 || pointSizeLocation < 0 || lightIntensityLocation < 0
         || texelWorldAreaLocation < 0) {
@@ -428,6 +512,7 @@ int main()
          waterGridHalfExtent, 0.0F,  waterGridHalfExtent,
          waterGridHalfExtent, 0.0F, -waterGridHalfExtent
     };
+    const std::vector<GLfloat> cubeVertices = createCubeVertices(testCubeHalfExtent);
 
     const glm::mat4 waterModel(1.0F);
     const glm::mat3 waterNormalMatrix = glm::inverseTranspose(glm::mat3(waterModel));
@@ -436,7 +521,15 @@ int main()
         glm::vec3(0.0F, floorHeight, 0.0F)
     );
     const glm::mat3 floorNormalMatrix = glm::inverseTranspose(glm::mat3(floorModel));
-    const glm::vec3 lightDirection = glm::normalize(glm::vec3(-0.4F, 0.8F, 0.1F));
+    const glm::mat4 cubeModel = glm::translate(
+        glm::mat4(1.0F),
+        glm::vec3(0.0F, floorHeight + testCubeHalfExtent + 1.2F, 0.0F)
+    );
+    const glm::mat3 cubeNormalMatrix = glm::inverseTranspose(glm::mat3(cubeModel));
+    const glm::vec3 cubeCenter(cubeModel[3]);
+    const glm::vec3 occluderMin = cubeCenter - glm::vec3(testCubeHalfExtent);
+    const glm::vec3 occluderMax = cubeCenter + glm::vec3(testCubeHalfExtent);
+    const glm::vec3 lightDirection = glm::normalize(glm::vec3(-0.4F, 0.3F, 0.1F));
     const glm::vec2 causticBoundsMin(-waterGridHalfExtent);
     const glm::vec2 causticBoundsMax(waterGridHalfExtent);
     const float gridSpacing = (2.0F * waterGridHalfExtent) / waterGridSubdivisions;
@@ -450,11 +543,15 @@ int main()
     GLuint indexBuffer = 0;
     GLuint floorVertexArray = 0;
     GLuint floorVertexBuffer = 0;
+    GLuint cubeVertexArray = 0;
+    GLuint cubeVertexBuffer = 0;
     glGenVertexArrays(1, &vertexArray);
     glGenBuffers(1, &vertexBuffer);
     glGenBuffers(1, &indexBuffer);
     glGenVertexArrays(1, &floorVertexArray);
     glGenBuffers(1, &floorVertexBuffer);
+    glGenVertexArrays(1, &cubeVertexArray);
+    glGenBuffers(1, &cubeVertexBuffer);
 
     glBindVertexArray(vertexArray);
     glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
@@ -484,6 +581,28 @@ int main()
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
 
+    glBindVertexArray(cubeVertexArray);
+    glBindBuffer(GL_ARRAY_BUFFER, cubeVertexBuffer);
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        static_cast<GLsizeiptr>(cubeVertices.size() * sizeof(GLfloat)),
+        cubeVertices.data(),
+        GL_STATIC_DRAW
+    );
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(GLfloat), nullptr);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(
+        1,
+        3,
+        GL_FLOAT,
+        GL_FALSE,
+        6 * sizeof(GLfloat),
+        reinterpret_cast<void*>(3 * sizeof(GLfloat))
+    );
+    glEnableVertexAttribArray(1);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+
     glUseProgram(shaderProgram);
     glUniform1i(causticsMapLocation, 0);
     glUniform2fv(causticBoundsMinLocation, 1, glm::value_ptr(causticBoundsMin));
@@ -500,7 +619,9 @@ int main()
     glUniform3fv(causticLightDirectionLocation, 1, glm::value_ptr(lightDirection));
     glUniform1f(refractiveIndexRatioLocation, 0.8F / 1.333F);
     glUniform1f(receiverHeightLocation, floorHeight);
-    glUniform2fv(causticsBoundsMinLocation, 0.5F, glm::value_ptr(causticBoundsMin));
+    glUniform3fv(occluderMinLocation, 1, glm::value_ptr(occluderMin));
+    glUniform3fv(occluderMaxLocation, 1, glm::value_ptr(occluderMax));
+    glUniform2fv(causticsBoundsMinLocation, 1, glm::value_ptr(causticBoundsMin));
     glUniform2fv(causticsBoundsMaxLocation, 1.0F, glm::value_ptr(causticBoundsMax));
     glUniform1f(surfaceCellAreaLocation, gridSpacing * gridSpacing);
     glUniform1f(pointSizeLocation, pointSize);
@@ -575,23 +696,38 @@ int main()
         glUniform1f(surfaceOpacityLocation, 1.0F);
         glUniform1f(specularStrengthLocation, 0.05F);
         glUniform1f(causticStrengthLocation, 1.0F);
+        glUniform1i(useVertexNormalsLocation, GL_FALSE);
         glBindVertexArray(floorVertexArray);
         glDrawArrays(GL_TRIANGLES, 0, 6);
 
-        glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(waterModel));
-        glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(waterNormalMatrix));
-        glUniform1f(waveAmplitudeLocation, waterWaveAmplitude);
-        glUniform3f(surfaceColorLocation, 0.08F, 0.52F, 0.68F);
-        glUniform1f(surfaceOpacityLocation, 0.72F);
-        glUniform1f(specularStrengthLocation, 0.45F);
+        glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(cubeModel));
+        glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(cubeNormalMatrix));
+        glUniform1f(waveAmplitudeLocation, 0.0F);
+        glUniform3f(surfaceColorLocation, 0.72F, 0.32F, 0.12F);
+        glUniform1f(surfaceOpacityLocation, 1.0F);
+        glUniform1f(specularStrengthLocation, 0.12F);
         glUniform1f(causticStrengthLocation, 0.0F);
-        glBindVertexArray(vertexArray);
-        glDrawElements(
-            GL_TRIANGLES,
-            static_cast<GLsizei>(mesh.indices.size()),
-            GL_UNSIGNED_INT,
-            nullptr
-        );
+        glUniform1i(useVertexNormalsLocation, GL_TRUE);
+        glBindVertexArray(cubeVertexArray);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(cubeVertices.size() / 6));
+
+        if (cameraState.showWaterSurface) {
+            glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(waterModel));
+            glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(waterNormalMatrix));
+            glUniform1f(waveAmplitudeLocation, waterWaveAmplitude);
+            glUniform3f(surfaceColorLocation, 0.08F, 0.52F, 0.68F);
+            glUniform1f(surfaceOpacityLocation, 0.72F);
+            glUniform1f(specularStrengthLocation, 0.45F);
+            glUniform1f(causticStrengthLocation, 0.0F);
+            glUniform1i(useVertexNormalsLocation, GL_FALSE);
+            glBindVertexArray(vertexArray);
+            glDrawElements(
+                GL_TRIANGLES,
+                static_cast<GLsizei>(mesh.indices.size()),
+                GL_UNSIGNED_INT,
+                nullptr
+            );
+        }
 
         glfwSwapBuffers(window);
         glfwPollEvents();
@@ -600,8 +736,9 @@ int main()
     const GLuint buffers[] = {vertexBuffer, indexBuffer};
     glDeleteBuffers(2, buffers);
     glDeleteBuffers(1, &floorVertexBuffer);
-    const GLuint vertexArrays[] = {vertexArray, floorVertexArray};
-    glDeleteVertexArrays(2, vertexArrays);
+    glDeleteBuffers(1, &cubeVertexBuffer);
+    const GLuint vertexArrays[] = {vertexArray, floorVertexArray, cubeVertexArray};
+    glDeleteVertexArrays(3, vertexArrays);
     glDeleteFramebuffers(1, &causticsFramebuffer);
     glDeleteTextures(1, &causticsTexture);
     glDeleteProgram(shaderProgram);
