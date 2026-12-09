@@ -8,6 +8,7 @@ uniform float time;
 uniform float waveAmplitude;
 uniform vec3 lightDirection;
 uniform float refractiveIndexRatio;
+uniform int receiverType;
 uniform float receiverHeight;
 uniform vec3 occluderMin;
 uniform vec3 occluderMax;
@@ -75,24 +76,49 @@ void main()
         return;
     }
 
-    float distanceToReceiver = (receiverHeight - worldPosition.y) / transmitted.y;
-    if (distanceToReceiver <= 0.0) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-        gl_PointSize = 0.0;
-        photonFlux = 0.0;
-        return;
+    float distanceToReceiver;
+    vec3 receiverPosition;
+    vec2 uv;
+    if (receiverType == 1) {
+        distanceToReceiver = (occluderMax.y - worldPosition.y) / transmitted.y;
+        if (distanceToReceiver <= 0.0) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 0.0;
+            photonFlux = 0.0;
+            return;
+        }
+
+        receiverPosition = worldPosition + distanceToReceiver * transmitted;
+        if (any(lessThan(receiverPosition.xz, occluderMin.xz))
+            || any(greaterThan(receiverPosition.xz, occluderMax.xz))) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 0.0;
+            photonFlux = 0.0;
+            return;
+        }
+
+        uv = (receiverPosition.xz - occluderMin.xz) / (occluderMax.xz - occluderMin.xz);
+    } else {
+        distanceToReceiver = (receiverHeight - worldPosition.y) / transmitted.y;
+        if (distanceToReceiver <= 0.0) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 0.0;
+            photonFlux = 0.0;
+            return;
+        }
+
+        if (rayIntersectsOccluder(worldPosition, transmitted, distanceToOccluder)
+            && distanceToOccluder < distanceToReceiver) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 0.0;
+            photonFlux = 0.0;
+            return;
+        }
+
+        receiverPosition = worldPosition + distanceToReceiver * transmitted;
+        uv = (receiverPosition.xz - causticBoundsMin) / (causticBoundsMax - causticBoundsMin);
     }
 
-    if (rayIntersectsOccluder(worldPosition, transmitted, distanceToOccluder)
-        && distanceToOccluder < distanceToReceiver) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-        gl_PointSize = 0.0;
-        photonFlux = 0.0;
-        return;
-    }
-
-    vec3 receiverPosition = worldPosition + distanceToReceiver * transmitted;
-    vec2 uv = (receiverPosition.xz - causticBoundsMin) / (causticBoundsMax - causticBoundsMin);
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         gl_PointSize = 0.0;

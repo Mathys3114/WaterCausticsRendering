@@ -9,6 +9,7 @@ uniform vec3 surfaceColor;
 uniform float surfaceOpacity;
 uniform float specularStrength;
 uniform float causticStrength;
+uniform bool causticsTopFaceOnly;
 uniform sampler2D causticsMap;
 uniform vec2 causticBoundsMin;
 uniform vec2 causticBoundsMax;
@@ -29,12 +30,13 @@ void main()
     vec3 color = surfaceColor * (0.2 + 0.8 * diffuse)
         + specularColor * (specularStrength * specular);
 
-    if (causticStrength > 0.0) {
+    if (causticStrength > 0.0
+        && (!causticsTopFaceOnly || normal.y > 0.999)) {
         vec2 uv = (worldPosition.xz - causticBoundsMin)
             / (causticBoundsMax - causticBoundsMin);
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
             float caustics = texture(causticsMap, uv).r;
-            color += vec3(0.12, 0.58, 0.98) * caustics * causticStrength;
+            color += vec3(0.72, 0.68, 0.98) * caustics * causticStrength;
         }
     }
 
