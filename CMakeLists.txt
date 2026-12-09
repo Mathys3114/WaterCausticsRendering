@@ -19,6 +19,7 @@ add_executable(WaterCausticsRendering
 )
 
 target_compile_features(WaterCausticsRendering PRIVATE cxx_std_17)
+target_include_directories(WaterCausticsRendering PRIVATE include)
 set_target_properties(WaterCausticsRendering PROPERTIES
     CXX_EXTENSIONS OFF
 )
@@ -32,3 +33,14 @@ target_link_libraries(WaterCausticsRendering PRIVATE
     glm::glm
     OpenGL::GL
 )
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(caustics_projection_tests
+        tests/caustics_projection_tests.cpp
+    )
+    target_compile_features(caustics_projection_tests PRIVATE cxx_std_17)
+    target_include_directories(caustics_projection_tests PRIVATE include)
+    target_link_libraries(caustics_projection_tests PRIVATE glm::glm)
+    add_test(NAME caustics_projection_tests COMMAND caustics_projection_tests)
+endif()
