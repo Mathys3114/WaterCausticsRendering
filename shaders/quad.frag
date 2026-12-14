@@ -9,10 +9,13 @@ uniform vec3 surfaceColor;
 uniform float surfaceOpacity;
 uniform float specularStrength;
 uniform float causticStrength;
-uniform bool causticsTopFaceOnly;
 uniform sampler2D causticsMap;
-uniform vec2 causticBoundsMin;
-uniform vec2 causticBoundsMax;
+uniform vec3 causticReceiverOrigin;
+uniform vec3 causticReceiverAxisU;
+uniform vec3 causticReceiverAxisV;
+uniform vec2 causticReceiverExtent;
+uniform vec3 causticReceiverNormal;
+uniform float receiverNormalThreshold;
 
 out vec4 fragmentColor;
 
@@ -31,9 +34,12 @@ void main()
         + specularColor * (specularStrength * specular);
 
     if (causticStrength > 0.0
-        && (!causticsTopFaceOnly || normal.y > 0.999)) {
-        vec2 uv = (worldPosition.xz - causticBoundsMin)
-            / (causticBoundsMax - causticBoundsMin);
+        && dot(normal, causticReceiverNormal) >= receiverNormalThreshold) {
+        vec3 receiverRelativePosition = worldPosition - causticReceiverOrigin;
+        vec2 uv = vec2(
+            dot(receiverRelativePosition, causticReceiverAxisU) / causticReceiverExtent.x,
+            dot(receiverRelativePosition, causticReceiverAxisV) / causticReceiverExtent.y
+        );
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
             float caustics = texture(causticsMap, uv).r;
             color += vec3(0.72, 0.68, 0.98) * caustics * causticStrength;
