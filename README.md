@@ -54,7 +54,7 @@ cmake --build . --parallel
 
 Avec `VCPKG_ROOT` defini vers une installation de vcpkg, CMake charge automatiquement son toolchain. Si le dossier `build` a deja ete configure sans ce toolchain, utilisez un nouveau dossier de build (par exemple `build-vcpkg`) pour cette premiere configuration.
 
-La premiere configuration telecharge et construit les dependances declarees dans `vcpkg.json` et necessite une connexion Internet. L'application affiche une surface animee composee de plusieurs vagues de Gerstner au-dessus d'un plan de sol. Les touches 1 a 4 permettent de choisir les vues trois-quarts, dessus, face avant et cote. Une passe de rendu refracte les rayons lumineux sur la vague et accumule leurs impacts dans une texture de caustiques dynamique, ensuite echantillonnee par le sol. Cette premiere implementation ne traite qu'un plan horizontal fixe ; les ombres des objets au-dessus ou sous l'eau et les autres recepteurs ne sont pas encore pris en compte.
+La premiere configuration telecharge et construit les dependances declarees dans `vcpkg.json` et necessite une connexion Internet. L'application propose deux scenes : la scene de test des caustiques (par defaut) et un fond marin compose de dalles inclinees, de rochers et de corail stylise. Les touches 1 a 4 permettent de choisir les vues trois-quarts, dessus, face avant et cote ; la touche 5 bascule entre les scenes et Espace affiche ou masque la surface de l'eau. La passe de rendu des caustiques reste identique dans les deux scenes : elle accumule les impacts refractes dans la texture dynamique du sol horizontal. Les nouveaux objets du fond marin servent a observer le rendu et les interactions visuelles, mais ne sont pas encore des recepteurs de caustiques.
 
 ## Dependances
 

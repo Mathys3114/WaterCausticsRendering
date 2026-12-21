@@ -12,8 +12,14 @@ enum class CameraPreset {
     Side
 };
 
+enum class ScenePreset {
+    CausticsTest,
+    Seabed
+};
+
 struct CameraState {
     CameraPreset preset = CameraPreset::ThreeQuarter;
+    ScenePreset scene = ScenePreset::CausticsTest;
     bool showWaterSurface = false;
 };
 
@@ -65,14 +71,24 @@ inline void cameraKeyCallback(GLFWwindow* window, int key, int, int action, int)
         return;
     }
 
-    if (key == GLFW_KEY_SPACE) {
-        cameraState->showWaterSurface = !cameraState->showWaterSurface;
+    if (key == GLFW_KEY_5) {
+        cameraState->scene = cameraState->scene == ScenePreset::CausticsTest
+            ? ScenePreset::Seabed
+            : ScenePreset::CausticsTest;
         glfwSetWindowTitle(
             window,
-            cameraState->showWaterSurface
-                ? "WaterCausticsRendering - Water visible"
-                : "WaterCausticsRendering - Water hidden"
+            cameraState->scene == ScenePreset::Seabed
+                ? "WaterCausticsRendering - Seabed scene (5: switch scene)"
+                : "WaterCausticsRendering - Caustics test scene (5: switch scene)"
         );
+        return;
+    }
+
+    if (key == GLFW_KEY_SPACE) {
+        cameraState->showWaterSurface = !cameraState->showWaterSurface;
+        glfwSetWindowTitle(window, cameraState->showWaterSurface
+            ? "WaterCausticsRendering - Water visible"
+            : "WaterCausticsRendering - Water hidden");
         return;
     }
 
@@ -80,19 +96,19 @@ inline void cameraKeyCallback(GLFWwindow* window, int key, int, int action, int)
     switch (key) {
     case GLFW_KEY_1:
         cameraState->preset = CameraPreset::ThreeQuarter;
-        presetTitle = "WaterCausticsRendering - Three-quarter view";
+        presetTitle = "WaterCausticsRendering - Three-quarter view (1-4)";
         break;
     case GLFW_KEY_2:
         cameraState->preset = CameraPreset::Top;
-        presetTitle = "WaterCausticsRendering - Top view";
+        presetTitle = "WaterCausticsRendering - Top view (1-4)";
         break;
     case GLFW_KEY_3:
         cameraState->preset = CameraPreset::Front;
-        presetTitle = "WaterCausticsRendering - Front view";
+        presetTitle = "WaterCausticsRendering - Front view (1-4)";
         break;
     case GLFW_KEY_4:
         cameraState->preset = CameraPreset::Side;
-        presetTitle = "WaterCausticsRendering - Side view";
+        presetTitle = "WaterCausticsRendering - Side view (1-4)";
         break;
     default:
         return;

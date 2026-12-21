@@ -7,6 +7,7 @@
 
 #include "water_caustics/camera.hpp"
 #include "water_caustics/caustics_projection.hpp"
+#include "water_caustics/scene.hpp"
 
 #include <cstddef>
 #include <cstdlib>
@@ -309,7 +310,10 @@ int main()
     CameraState cameraState;
     glfwSetWindowUserPointer(window, &cameraState);
     glfwSetKeyCallback(window, cameraKeyCallback);
-    glfwSetWindowTitle(window, "WaterCausticsRendering - Three-quarter view (1-4, Space: water)");
+    glfwSetWindowTitle(
+        window,
+        "WaterCausticsRendering - Caustics test scene (1-4: camera, 5: scene, Space: water)"
+    );
 
     glfwMakeContextCurrent(window);
     glfwSetFramebufferSizeCallback(window, framebufferSizeCallback);
@@ -682,18 +686,42 @@ int main()
         glBindVertexArray(floorVertexArray);
         glDrawArrays(GL_TRIANGLES, 0, 6);
 
-        glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(cubeModel));
-        glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(cubeNormalMatrix));
-        glUniform1f(waveAmplitudeLocation, 0.0F);
-        glUniform3f(surfaceColorLocation, 0.72F, 0.32F, 0.12F);
-        glUniform1f(surfaceOpacityLocation, 1.0F);
-        glUniform1f(specularStrengthLocation, 0.12F);
-        glUniform1f(causticStrengthLocation, 1.0F);
-        setRenderedReceiver(cubeReceiver, 0.999F);
-        glBindTexture(GL_TEXTURE_2D, cubeCausticsTexture);
-        glUniform1i(useVertexNormalsLocation, GL_TRUE);
-        glBindVertexArray(cubeVertexArray);
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(cubeVertices.size() / 6));
+        if (cameraState.scene == water_caustics::render::ScenePreset::CausticsTest) {
+            glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(cubeModel));
+            glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(cubeNormalMatrix));
+            glUniform1f(waveAmplitudeLocation, 0.0F);
+            glUniform3f(surfaceColorLocation, 0.72F, 0.32F, 0.12F);
+            glUniform1f(surfaceOpacityLocation, 1.0F);
+            glUniform1f(specularStrengthLocation, 0.12F);
+            glUniform1f(causticStrengthLocation, 1.0F);
+            setRenderedReceiver(cubeReceiver, 0.999F);
+            glBindTexture(GL_TEXTURE_2D, cubeCausticsTexture);
+            glUniform1i(useVertexNormalsLocation, GL_TRUE);
+            glBindVertexArray(cubeVertexArray);
+            glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(cubeVertices.size() / 6));
+        } else {
+            glUniform1f(waveAmplitudeLocation, 0.0F);
+            glUniform1f(surfaceOpacityLocation, 1.0F);
+            glUniform1f(specularStrengthLocation, 0.08F);
+            glUniform1f(causticStrengthLocation, 0.0F);
+            glUniform1i(useVertexNormalsLocation, GL_TRUE);
+            glBindTexture(GL_TEXTURE_2D, causticsTexture);
+            glBindVertexArray(cubeVertexArray);
+
+            for (const auto& object : water_caustics::render::getSeabedObjects()) {
+                glm::mat4 model = glm::translate(glm::mat4(1.0F), object.position);
+                model = glm::rotate(model, glm::radians(object.rotationDegrees.y), {0.0F, 1.0F, 0.0F});
+                model = glm::rotate(model, glm::radians(object.rotationDegrees.x), {1.0F, 0.0F, 0.0F});
+                model = glm::rotate(model, glm::radians(object.rotationDegrees.z), {0.0F, 0.0F, 1.0F});
+                model = glm::scale(model, object.scale / (2.0F * testCubeHalfExtent));
+
+                const glm::mat3 normalMatrix = glm::inverseTranspose(glm::mat3(model));
+                glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(model));
+                glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(normalMatrix));
+                glUniform3fv(surfaceColorLocation, 1, glm::value_ptr(object.color));
+                glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(cubeVertices.size() / 6));
+            }
+        }
 
         if (cameraState.showWaterSurface) {
             glBindTexture(GL_TEXTURE_2D, causticsTexture);
