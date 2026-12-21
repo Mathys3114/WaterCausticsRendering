@@ -6,7 +6,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "water_caustics/camera.hpp"
-#include "water_caustics/caustics_projection.hpp"
+#include "water_caustics/photon_tracer.hpp"
 #include "water_caustics/scene.hpp"
 
 #include <cstddef>
@@ -25,8 +25,9 @@ using water_caustics::render::cameraKeyCallback;
 using water_caustics::render::getCameraSettings;
 
 constexpr GLuint waterGridSubdivisions = 300;
+constexpr GLuint photonGridSubdivisions = 160;
 constexpr float waterGridHalfExtent = 8.0F;
-constexpr GLsizei causticMapResolution = 1024;
+constexpr GLsizei causticMapResolution = 256;
 constexpr float waterWaveAmplitude = 0.2F;
 constexpr float floorHeight = -2.5F;
 constexpr float testCubeHalfExtent = 0.75F;
@@ -60,37 +61,39 @@ bool expandWaveInclude(std::string& shaderSource, const std::string& waveSource)
     return true;
 }
 
-bool createCausticsTarget(GLuint& framebuffer, GLuint& texture)
+bool createCausticsArrayTarget(GLuint& framebuffer, GLuint& texture, GLsizei layerCount)
 {
     glGenFramebuffers(1, &framebuffer);
     glGenTextures(1, &texture);
 
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glTexImage2D(
-        GL_TEXTURE_2D,
+    glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
+    glTexImage3D(
+        GL_TEXTURE_2D_ARRAY,
         0,
         GL_R16F,
         causticMapResolution,
         causticMapResolution,
+        layerCount,
         0,
         GL_RED,
         GL_FLOAT,
         nullptr
     );
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, 0);
 
     const bool isComplete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
 
     if (!isComplete) {
-        std::cerr << "Failed to create a complete caustics framebuffer.\n";
+        std::cerr << "Failed to create a complete caustics texture array framebuffer.\n";
         glDeleteFramebuffers(1, &framebuffer);
         glDeleteTextures(1, &texture);
         framebuffer = 0;
@@ -99,6 +102,15 @@ bool createCausticsTarget(GLuint& framebuffer, GLuint& texture)
     }
 
     return true;
+}
+
+glm::mat4 createObjectModel(const water_caustics::render::SceneObject& object)
+{
+    glm::mat4 model = glm::translate(glm::mat4(1.0F), object.position);
+    model = glm::rotate(model, glm::radians(object.rotationDegrees.y), {0.0F, 1.0F, 0.0F});
+    model = glm::rotate(model, glm::radians(object.rotationDegrees.x), {1.0F, 0.0F, 0.0F});
+    model = glm::rotate(model, glm::radians(object.rotationDegrees.z), {0.0F, 0.0F, 1.0F});
+    return glm::scale(model, object.scale / (2.0F * testCubeHalfExtent));
 }
 
 GLuint compileShader(GLenum type, const std::string& source)
@@ -276,17 +288,16 @@ int main()
 {
     std::string vertexSource;
     std::string fragmentSource;
-    std::string causticsVertexSource;
-    std::string causticsFragmentSource;
+    std::string photonVertexSource;
+    std::string photonFragmentSource;
     std::string waveSource;
     const std::string shaderDirectory = WATER_CAUSTICS_SHADER_DIR;
     if (!loadShaderSource(shaderDirectory + "/quad.vert", vertexSource)
         || !loadShaderSource(shaderDirectory + "/quad.frag", fragmentSource)
-        || !loadShaderSource(shaderDirectory + "/caustics.vert", causticsVertexSource)
-        || !loadShaderSource(shaderDirectory + "/caustics.frag", causticsFragmentSource)
+        || !loadShaderSource(shaderDirectory + "/caustics.vert", photonVertexSource)
+        || !loadShaderSource(shaderDirectory + "/caustics.frag", photonFragmentSource)
         || !loadShaderSource(shaderDirectory + "/wave.glsl", waveSource)
-        || !expandWaveInclude(vertexSource, waveSource)
-        || !expandWaveInclude(causticsVertexSource, waveSource)) {
+        || !expandWaveInclude(vertexSource, waveSource)) {
         return EXIT_FAILURE;
     }
 
@@ -331,10 +342,10 @@ int main()
     framebufferSizeCallback(window, framebufferWidth, framebufferHeight);
 
     const GLuint shaderProgram = createShaderProgram(vertexSource, fragmentSource);
-    const GLuint causticsProgram = createShaderProgram(causticsVertexSource, causticsFragmentSource);
-    if (shaderProgram == 0 || causticsProgram == 0) {
+    const GLuint photonProgram = createShaderProgram(photonVertexSource, photonFragmentSource);
+    if (shaderProgram == 0 || photonProgram == 0) {
         glDeleteProgram(shaderProgram);
-        glDeleteProgram(causticsProgram);
+        glDeleteProgram(photonProgram);
         glfwDestroyWindow(window);
         glfwTerminate();
         return EXIT_FAILURE;
@@ -354,74 +365,19 @@ int main()
     const GLint specularStrengthLocation = glGetUniformLocation(shaderProgram, "specularStrength");
     const GLint causticStrengthLocation = glGetUniformLocation(shaderProgram, "causticStrength");
     const GLint causticsMapLocation = glGetUniformLocation(shaderProgram, "causticsMap");
-    const GLint causticReceiverOriginLocation = glGetUniformLocation(shaderProgram, "causticReceiverOrigin");
-    const GLint causticReceiverAxisULocation = glGetUniformLocation(shaderProgram, "causticReceiverAxisU");
-    const GLint causticReceiverAxisVLocation = glGetUniformLocation(shaderProgram, "causticReceiverAxisV");
-    const GLint causticReceiverExtentLocation = glGetUniformLocation(shaderProgram, "causticReceiverExtent");
-    const GLint causticReceiverNormalLocation = glGetUniformLocation(shaderProgram, "causticReceiverNormal");
-    const GLint receiverNormalThresholdLocation = glGetUniformLocation(shaderProgram, "receiverNormalThreshold");
+    const GLint causticObjectLayerLocation = glGetUniformLocation(shaderProgram, "causticObjectLayer");
+    const GLint causticFloorOriginLocation = glGetUniformLocation(shaderProgram, "causticFloorOrigin");
+    const GLint causticFloorExtentLocation = glGetUniformLocation(shaderProgram, "causticFloorExtent");
     if (modelLocation < 0 || viewLocation < 0 || projectionLocation < 0 || timeLocation < 0
         || normalMatrixLocation < 0 || useVertexNormalsLocation < 0
         || lightDirectionLocation < 0 || cameraPositionLocation < 0
         || waveAmplitudeLocation < 0 || surfaceColorLocation < 0 || surfaceOpacityLocation < 0
         || specularStrengthLocation < 0 || causticStrengthLocation < 0
-        || causticsMapLocation < 0 || causticReceiverOriginLocation < 0
-        || causticReceiverAxisULocation < 0 || causticReceiverAxisVLocation < 0
-        || causticReceiverExtentLocation < 0 || causticReceiverNormalLocation < 0
-        || receiverNormalThresholdLocation < 0) {
+        || causticsMapLocation < 0 || causticObjectLayerLocation < 0
+        || causticFloorOriginLocation < 0 || causticFloorExtentLocation < 0) {
         std::cerr << "Failed to find a required uniform in the shader program.\n";
         glDeleteProgram(shaderProgram);
-        glDeleteProgram(causticsProgram);
-        glfwDestroyWindow(window);
-        glfwTerminate();
-        return EXIT_FAILURE;
-    }
-
-    const GLint causticModelLocation = glGetUniformLocation(causticsProgram, "model");
-    const GLint causticNormalMatrixLocation = glGetUniformLocation(causticsProgram, "normalMatrix");
-    const GLint causticTimeLocation = glGetUniformLocation(causticsProgram, "time");
-    const GLint causticWaveAmplitudeLocation = glGetUniformLocation(causticsProgram, "waveAmplitude");
-    const GLint causticLightDirectionLocation = glGetUniformLocation(causticsProgram, "lightDirection");
-    const GLint refractiveIndexRatioLocation = glGetUniformLocation(
-        causticsProgram,
-        "refractiveIndexRatio"
-    );
-    const GLint receiverOriginLocation = glGetUniformLocation(causticsProgram, "receiverOrigin");
-    const GLint receiverAxisULocation = glGetUniformLocation(causticsProgram, "receiverAxisU");
-    const GLint receiverAxisVLocation = glGetUniformLocation(causticsProgram, "receiverAxisV");
-    const GLint receiverExtentLocation = glGetUniformLocation(causticsProgram, "receiverExtent");
-    const GLint occluderMinLocation = glGetUniformLocation(causticsProgram, "occluderMin");
-    const GLint occluderMaxLocation = glGetUniformLocation(causticsProgram, "occluderMax");
-    const GLint surfaceCellAreaLocation = glGetUniformLocation(causticsProgram, "surfaceCellArea");
-    const GLint pointSizeLocation = glGetUniformLocation(causticsProgram, "pointSize");
-    const GLint lightIntensityLocation = glGetUniformLocation(causticsProgram, "lightIntensity");
-    const GLint texelWorldAreaLocation = glGetUniformLocation(causticsProgram, "texelWorldArea");
-    if (causticModelLocation < 0 || causticNormalMatrixLocation < 0 || causticTimeLocation < 0
-        || causticWaveAmplitudeLocation < 0 || causticLightDirectionLocation < 0
-        || refractiveIndexRatioLocation < 0 || receiverOriginLocation < 0
-        || receiverAxisULocation < 0 || receiverAxisVLocation < 0 || receiverExtentLocation < 0
-        || occluderMinLocation < 0 || occluderMaxLocation < 0
-        || surfaceCellAreaLocation < 0 || pointSizeLocation < 0 || lightIntensityLocation < 0
-        || texelWorldAreaLocation < 0) {
-        std::cerr << "Failed to find a required caustics uniform in the shader program:"
-              << " model=" << causticModelLocation
-              << " normalMatrix=" << causticNormalMatrixLocation
-              << " time=" << causticTimeLocation
-              << " waveAmplitude=" << causticWaveAmplitudeLocation
-              << " lightDirection=" << causticLightDirectionLocation
-              << " refractiveIndexRatio=" << refractiveIndexRatioLocation
-              << " receiverOrigin=" << receiverOriginLocation
-              << " receiverAxisU=" << receiverAxisULocation
-              << " receiverAxisV=" << receiverAxisVLocation
-              << " receiverExtent=" << receiverExtentLocation
-              << " occluderMin=" << occluderMinLocation
-              << " occluderMax=" << occluderMaxLocation
-              << " surfaceCellArea=" << surfaceCellAreaLocation
-              << " pointSize=" << pointSizeLocation
-              << " lightIntensity=" << lightIntensityLocation
-              << " texelWorldArea=" << texelWorldAreaLocation << '\n';
-        glDeleteProgram(shaderProgram);
-        glDeleteProgram(causticsProgram);
+        glDeleteProgram(photonProgram);
         glfwDestroyWindow(window);
         glfwTerminate();
         return EXIT_FAILURE;
@@ -429,16 +385,24 @@ int main()
 
     GLuint causticsFramebuffer = 0;
     GLuint causticsTexture = 0;
-    GLuint cubeCausticsFramebuffer = 0;
-    GLuint cubeCausticsTexture = 0;
-    if (!createCausticsTarget(causticsFramebuffer, causticsTexture)
-        || !createCausticsTarget(cubeCausticsFramebuffer, cubeCausticsTexture)) {
-        const GLuint framebuffers[] = {causticsFramebuffer, cubeCausticsFramebuffer};
-        const GLuint textures[] = {causticsTexture, cubeCausticsTexture};
-        glDeleteFramebuffers(2, framebuffers);
-        glDeleteTextures(2, textures);
+    const GLsizei causticLayerCount = static_cast<GLsizei>(
+        1 + 6 * (1 + water_caustics::render::getSeabedObjects().size())
+    );
+    GLint maximumArrayLayers = 0;
+    glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &maximumArrayLayers);
+    if (causticLayerCount > maximumArrayLayers) {
+        std::cerr << "The caustics texture array exceeds the supported layer count.\n";
         glDeleteProgram(shaderProgram);
-        glDeleteProgram(causticsProgram);
+        glDeleteProgram(photonProgram);
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        return EXIT_FAILURE;
+    }
+    if (!createCausticsArrayTarget(causticsFramebuffer, causticsTexture, causticLayerCount)) {
+        glDeleteFramebuffers(1, &causticsFramebuffer);
+        glDeleteTextures(1, &causticsTexture);
+        glDeleteProgram(shaderProgram);
+        glDeleteProgram(photonProgram);
         glfwDestroyWindow(window);
         glfwTerminate();
         return EXIT_FAILURE;
@@ -467,37 +431,37 @@ int main()
         glm::vec3(0.0F, floorHeight + testCubeHalfExtent, 0.0F)
     );
     const glm::mat3 cubeNormalMatrix = glm::inverseTranspose(glm::mat3(cubeModel));
-    const glm::vec3 cubeCenter(cubeModel[3]);
-    const glm::vec3 occluderMin = cubeCenter - glm::vec3(testCubeHalfExtent);
-    const glm::vec3 occluderMax = cubeCenter + glm::vec3(testCubeHalfExtent);
-    const water_caustics::PlanarCausticsReceiver floorReceiver{
-        {-waterGridHalfExtent, floorHeight, -waterGridHalfExtent},
-        {1.0F, 0.0F, 0.0F},
-        {0.0F, 0.0F, 1.0F},
-        {2.0F * waterGridHalfExtent, 2.0F * waterGridHalfExtent}
-    };
-    const water_caustics::PlanarCausticsReceiver cubeReceiver{
-        {occluderMin.x, occluderMax.y, occluderMin.z},
-        {1.0F, 0.0F, 0.0F},
-        {0.0F, 0.0F, 1.0F},
-        {2.0F * testCubeHalfExtent, 2.0F * testCubeHalfExtent}
-    };
     const glm::vec3 lightDirection = glm::normalize(glm::vec3(-0.4F, 0.3F, 0.1F));
-    const glm::vec2 causticBoundsMin(floorReceiver.origin.x, floorReceiver.origin.z);
-    const glm::vec2 causticBoundsMax(
-        floorReceiver.origin.x + floorReceiver.extent.x,
-        floorReceiver.origin.z + floorReceiver.extent.y
-    );
-    const float gridSpacing = (2.0F * waterGridHalfExtent) / waterGridSubdivisions;
-    const glm::vec2 causticBoundsSize = causticBoundsMax - causticBoundsMin;
-    const float texelWorldArea = causticBoundsSize.x * causticBoundsSize.y
-        / static_cast<float>(causticMapResolution * causticMapResolution);
-    const float pointSize = gridSpacing * causticMapResolution
-        / (causticBoundsMax.x - causticBoundsMin.x) * 1.2F;
-    const float cubeTexelWorldArea = cubeReceiver.extent.x * cubeReceiver.extent.y
-        / static_cast<float>(causticMapResolution * causticMapResolution);
-    const float cubePointSize = gridSpacing * causticMapResolution
-        / cubeReceiver.extent.x * 1.2F;
+    const glm::vec2 causticFloorOrigin(-waterGridHalfExtent);
+    const glm::vec2 causticFloorExtent(2.0F * waterGridHalfExtent);
+    const float photonSpacing = (2.0F * waterGridHalfExtent)
+        / static_cast<float>(photonGridSubdivisions);
+    const float photonCellArea = photonSpacing * photonSpacing;
+    const auto& seabedObjects = water_caustics::render::getSeabedObjects();
+    std::vector<glm::mat4> seabedModels;
+    std::vector<water_caustics::render::PhotonBox> seabedPhotonBoxes;
+    seabedModels.reserve(seabedObjects.size());
+    seabedPhotonBoxes.reserve(seabedObjects.size());
+    for (std::size_t index = 0; index < seabedObjects.size(); ++index) {
+        const glm::mat4 model = createObjectModel(seabedObjects[index]);
+        seabedModels.push_back(model);
+        seabedPhotonBoxes.push_back(water_caustics::render::createPhotonBox(
+            model,
+            1 + static_cast<int>((index + 1) * 6),
+            testCubeHalfExtent,
+            photonCellArea,
+            causticMapResolution
+        ));
+    }
+    const std::vector<water_caustics::render::PhotonBox> testPhotonBoxes = {
+        water_caustics::render::createPhotonBox(
+            cubeModel,
+            1,
+            testCubeHalfExtent,
+            photonCellArea,
+            causticMapResolution
+        )
+    };
     GLuint vertexArray = 0;
     GLuint vertexBuffer = 0;
     GLuint indexBuffer = 0;
@@ -505,6 +469,8 @@ int main()
     GLuint floorVertexBuffer = 0;
     GLuint cubeVertexArray = 0;
     GLuint cubeVertexBuffer = 0;
+    GLuint photonVertexArray = 0;
+    GLuint photonVertexBuffer = 0;
     glGenVertexArrays(1, &vertexArray);
     glGenBuffers(1, &vertexBuffer);
     glGenBuffers(1, &indexBuffer);
@@ -512,6 +478,8 @@ int main()
     glGenBuffers(1, &floorVertexBuffer);
     glGenVertexArrays(1, &cubeVertexArray);
     glGenBuffers(1, &cubeVertexBuffer);
+    glGenVertexArrays(1, &photonVertexArray);
+    glGenBuffers(1, &photonVertexBuffer);
 
     glBindVertexArray(vertexArray);
     glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
@@ -563,87 +531,135 @@ int main()
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
 
+    glBindVertexArray(photonVertexArray);
+    glBindBuffer(GL_ARRAY_BUFFER, photonVertexBuffer);
+    glVertexAttribPointer(
+        0,
+        2,
+        GL_FLOAT,
+        GL_FALSE,
+        sizeof(water_caustics::render::PhotonHit),
+        reinterpret_cast<void*>(offsetof(water_caustics::render::PhotonHit, uv))
+    );
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(
+        1,
+        1,
+        GL_FLOAT,
+        GL_FALSE,
+        sizeof(water_caustics::render::PhotonHit),
+        reinterpret_cast<void*>(offsetof(water_caustics::render::PhotonHit, energy))
+    );
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(
+        2,
+        1,
+        GL_FLOAT,
+        GL_FALSE,
+        sizeof(water_caustics::render::PhotonHit),
+        reinterpret_cast<void*>(offsetof(water_caustics::render::PhotonHit, pointSize))
+    );
+    glEnableVertexAttribArray(2);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindVertexArray(0);
+
     glUseProgram(shaderProgram);
     glUniform1i(causticsMapLocation, 0);
-
-    glUseProgram(causticsProgram);
-    glUniformMatrix4fv(causticModelLocation, 1, GL_FALSE, glm::value_ptr(waterModel));
-    glUniformMatrix3fv(
-        causticNormalMatrixLocation,
-        1,
-        GL_FALSE,
-        glm::value_ptr(waterNormalMatrix)
-    );
-    glUniform3fv(causticLightDirectionLocation, 1, glm::value_ptr(lightDirection));
-    glUniform1f(refractiveIndexRatioLocation, 0.8F / 1.333F);
-    glUniform3fv(occluderMinLocation, 1, glm::value_ptr(occluderMin));
-    glUniform3fv(occluderMaxLocation, 1, glm::value_ptr(occluderMax));
-    glUniform1f(surfaceCellAreaLocation, gridSpacing * gridSpacing);
-    glUniform1f(lightIntensityLocation, 1.0F);
+    glUniform2fv(causticFloorOriginLocation, 1, glm::value_ptr(causticFloorOrigin));
+    glUniform2fv(causticFloorExtentLocation, 1, glm::value_ptr(causticFloorExtent));
+    glUniform1i(causticObjectLayerLocation, 1);
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glEnable(GL_PROGRAM_POINT_SIZE);
 
+    glBindFramebuffer(GL_FRAMEBUFFER, causticsFramebuffer);
+    glViewport(0, 0, causticMapResolution, causticMapResolution);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    const GLfloat clearCaustics[] = {0.0F};
+    for (GLint layer = 0; layer < causticLayerCount; ++layer) {
+        glFramebufferTextureLayer(
+            GL_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0,
+            causticsTexture,
+            0,
+            layer
+        );
+        glClearBufferfv(GL_COLOR, 0, clearCaustics);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    std::vector<bool> previousActiveLayers(static_cast<std::size_t>(causticLayerCount), false);
+
     glUseProgram(shaderProgram);
     glUniform3fv(lightDirectionLocation, 1, glm::value_ptr(lightDirection));
-    const auto setRenderedReceiver = [&](
-        const water_caustics::PlanarCausticsReceiver& receiver,
-        float normalThreshold
-    ) {
-        const glm::vec3 receiverNormal = receiver.normal();
-        glUniform3fv(causticReceiverOriginLocation, 1, glm::value_ptr(receiver.origin));
-        glUniform3fv(causticReceiverAxisULocation, 1, glm::value_ptr(receiver.axisU));
-        glUniform3fv(causticReceiverAxisVLocation, 1, glm::value_ptr(receiver.axisV));
-        glUniform2fv(causticReceiverExtentLocation, 1, glm::value_ptr(receiver.extent));
-        glUniform3fv(causticReceiverNormalLocation, 1, glm::value_ptr(receiverNormal));
-        glUniform1f(receiverNormalThresholdLocation, normalThreshold);
-    };
-
-    const auto renderCaustics = [&](GLuint framebuffer,
-                                    const water_caustics::PlanarCausticsReceiver& receiver,
-                                    float targetPointSize, float targetTexelWorldArea,
-                                    float currentTime) {
-        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-        glViewport(0, 0, causticMapResolution, causticMapResolution);
-        glDisable(GL_DEPTH_TEST);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_ONE, GL_ONE);
-        const GLfloat clearCaustics[] = {0.0F};
-        glClearBufferfv(GL_COLOR, 0, clearCaustics);
-
-        glUseProgram(causticsProgram);
-        glUniform1f(causticTimeLocation, currentTime);
-        glUniform1f(causticWaveAmplitudeLocation, waterWaveAmplitude);
-        glUniform3fv(receiverOriginLocation, 1, glm::value_ptr(receiver.origin));
-        glUniform3fv(receiverAxisULocation, 1, glm::value_ptr(receiver.axisU));
-        glUniform3fv(receiverAxisVLocation, 1, glm::value_ptr(receiver.axisV));
-        glUniform2fv(receiverExtentLocation, 1, glm::value_ptr(receiver.extent));
-        glUniform1f(pointSizeLocation, targetPointSize);
-        glUniform1f(texelWorldAreaLocation, targetTexelWorldArea);
-        glBindVertexArray(vertexArray);
-        glDrawArrays(
-            GL_POINTS,
-            0,
-            static_cast<GLsizei>(mesh.vertices.size() / 3)
-        );
-    };
 
     while (glfwWindowShouldClose(window) == GLFW_FALSE) {
         glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
         const float currentTime = static_cast<float>(glfwGetTime());
-
-        renderCaustics(causticsFramebuffer, floorReceiver, pointSize, texelWorldArea, currentTime);
-        renderCaustics(
-            cubeCausticsFramebuffer,
-            cubeReceiver,
-            cubePointSize,
-            cubeTexelWorldArea,
-            currentTime
+        const auto& photonBoxes = cameraState.scene
+                == water_caustics::render::ScenePreset::Seabed
+            ? seabedPhotonBoxes
+            : testPhotonBoxes;
+        const auto layerHits = water_caustics::render::tracePhotons(
+            currentTime,
+            photonBoxes,
+            causticLayerCount,
+            waterGridHalfExtent,
+            floorHeight,
+            photonGridSubdivisions,
+            causticMapResolution,
+            waterWaveAmplitude,
+            lightDirection
         );
+
+        std::vector<GLint> layerFirstHit(static_cast<std::size_t>(causticLayerCount), 0);
+        std::vector<GLsizei> layerHitCount(static_cast<std::size_t>(causticLayerCount), 0);
+        std::vector<water_caustics::render::PhotonHit> photonHits;
+        for (std::size_t layer = 0; layer < layerHits.size(); ++layer) {
+            layerFirstHit[layer] = static_cast<GLint>(photonHits.size());
+            layerHitCount[layer] = static_cast<GLsizei>(layerHits[layer].size());
+            photonHits.insert(photonHits.end(), layerHits[layer].begin(), layerHits[layer].end());
+        }
+
+        glBindBuffer(GL_ARRAY_BUFFER, photonVertexBuffer);
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            static_cast<GLsizeiptr>(photonHits.size() * sizeof(water_caustics::render::PhotonHit)),
+            photonHits.data(),
+            GL_DYNAMIC_DRAW
+        );
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, causticsFramebuffer);
+        glViewport(0, 0, causticMapResolution, causticMapResolution);
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE);
+        glUseProgram(photonProgram);
+        glBindVertexArray(photonVertexArray);
+        for (GLint layer = 0; layer < causticLayerCount; ++layer) {
+            const std::size_t layerIndex = static_cast<std::size_t>(layer);
+            const bool hasPhotons = layerHitCount[layerIndex] > 0;
+            if (!hasPhotons && !previousActiveLayers[layerIndex]) {
+                continue;
+            }
+
+            glFramebufferTextureLayer(
+                GL_FRAMEBUFFER,
+                GL_COLOR_ATTACHMENT0,
+                causticsTexture,
+                0,
+                layer
+            );
+            glClearBufferfv(GL_COLOR, 0, clearCaustics);
+            if (hasPhotons) {
+                glDrawArrays(GL_POINTS, layerFirstHit[layerIndex], layerHitCount[layerIndex]);
+            }
+            previousActiveLayers[layerIndex] = hasPhotons;
+        }
+        glBindVertexArray(0);
 
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, framebufferWidth, framebufferHeight);
@@ -672,8 +688,7 @@ int main()
 
         glUniform1f(timeLocation, currentTime);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, causticsTexture);
-        setRenderedReceiver(floorReceiver, -1.0F);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, causticsTexture);
 
         glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(floorModel));
         glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(floorNormalMatrix));
@@ -694,8 +709,7 @@ int main()
             glUniform1f(surfaceOpacityLocation, 1.0F);
             glUniform1f(specularStrengthLocation, 0.12F);
             glUniform1f(causticStrengthLocation, 1.0F);
-            setRenderedReceiver(cubeReceiver, 0.999F);
-            glBindTexture(GL_TEXTURE_2D, cubeCausticsTexture);
+            glUniform1i(causticObjectLayerLocation, 1);
             glUniform1i(useVertexNormalsLocation, GL_TRUE);
             glBindVertexArray(cubeVertexArray);
             glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(cubeVertices.size() / 6));
@@ -703,29 +717,26 @@ int main()
             glUniform1f(waveAmplitudeLocation, 0.0F);
             glUniform1f(surfaceOpacityLocation, 1.0F);
             glUniform1f(specularStrengthLocation, 0.08F);
-            glUniform1f(causticStrengthLocation, 0.0F);
+            glUniform1f(causticStrengthLocation, 1.0F);
             glUniform1i(useVertexNormalsLocation, GL_TRUE);
-            glBindTexture(GL_TEXTURE_2D, causticsTexture);
             glBindVertexArray(cubeVertexArray);
 
-            for (const auto& object : water_caustics::render::getSeabedObjects()) {
-                glm::mat4 model = glm::translate(glm::mat4(1.0F), object.position);
-                model = glm::rotate(model, glm::radians(object.rotationDegrees.y), {0.0F, 1.0F, 0.0F});
-                model = glm::rotate(model, glm::radians(object.rotationDegrees.x), {1.0F, 0.0F, 0.0F});
-                model = glm::rotate(model, glm::radians(object.rotationDegrees.z), {0.0F, 0.0F, 1.0F});
-                model = glm::scale(model, object.scale / (2.0F * testCubeHalfExtent));
-
+            for (std::size_t index = 0; index < seabedObjects.size(); ++index) {
+                const auto& object = seabedObjects[index];
+                const glm::mat4& model = seabedModels[index];
                 const glm::mat3 normalMatrix = glm::inverseTranspose(glm::mat3(model));
                 glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(model));
                 glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(normalMatrix));
                 glUniform3fv(surfaceColorLocation, 1, glm::value_ptr(object.color));
+                glUniform1i(
+                    causticObjectLayerLocation,
+                    1 + static_cast<GLint>((index + 1) * 6)
+                );
                 glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(cubeVertices.size() / 6));
             }
         }
 
         if (cameraState.showWaterSurface) {
-            glBindTexture(GL_TEXTURE_2D, causticsTexture);
-            setRenderedReceiver(floorReceiver, -1.0F);
             glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(waterModel));
             glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(waterNormalMatrix));
             glUniform1f(waveAmplitudeLocation, waterWaveAmplitude);
@@ -751,14 +762,13 @@ int main()
     glDeleteBuffers(2, buffers);
     glDeleteBuffers(1, &floorVertexBuffer);
     glDeleteBuffers(1, &cubeVertexBuffer);
-    const GLuint vertexArrays[] = {vertexArray, floorVertexArray, cubeVertexArray};
-    glDeleteVertexArrays(3, vertexArrays);
-    const GLuint causticsFramebuffers[] = {causticsFramebuffer, cubeCausticsFramebuffer};
-    const GLuint causticsTextures[] = {causticsTexture, cubeCausticsTexture};
-    glDeleteFramebuffers(2, causticsFramebuffers);
-    glDeleteTextures(2, causticsTextures);
+    glDeleteBuffers(1, &photonVertexBuffer);
+    const GLuint vertexArrays[] = {vertexArray, floorVertexArray, cubeVertexArray, photonVertexArray};
+    glDeleteVertexArrays(4, vertexArrays);
+    glDeleteFramebuffers(1, &causticsFramebuffer);
+    glDeleteTextures(1, &causticsTexture);
     glDeleteProgram(shaderProgram);
-    glDeleteProgram(causticsProgram);
+    glDeleteProgram(photonProgram);
     glfwDestroyWindow(window);
     glfwTerminate();
     return EXIT_SUCCESS;

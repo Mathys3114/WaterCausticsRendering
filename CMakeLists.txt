@@ -43,4 +43,12 @@ if(BUILD_TESTING)
     target_include_directories(caustics_projection_tests PRIVATE include)
     target_link_libraries(caustics_projection_tests PRIVATE glm::glm)
     add_test(NAME caustics_projection_tests COMMAND caustics_projection_tests)
+
+    add_executable(photon_tracer_tests
+        tests/photon_tracer_tests.cpp
+    )
+    target_compile_features(photon_tracer_tests PRIVATE cxx_std_17)
+    target_include_directories(photon_tracer_tests PRIVATE include)
+    target_link_libraries(photon_tracer_tests PRIVATE glm::glm)
+    add_test(NAME photon_tracer_tests COMMAND photon_tracer_tests)
 endif()

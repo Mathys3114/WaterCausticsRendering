@@ -13,6 +13,8 @@ uniform bool useVertexNormals;
 
 out vec3 worldPosition;
 out vec3 worldNormal;
+out vec3 localPosition;
+out vec3 localNormal;
 
 #include "wave.glsl"
 
@@ -27,5 +29,7 @@ void main()
     vec4 worldPositionHomogeneous = model * vec4(displacedPosition, 1.0);
     worldPosition = worldPositionHomogeneous.xyz;
     worldNormal = normalize(normalMatrix * objectNormal);
+    localPosition = position;
+    localNormal = vertexNormal;
     gl_Position = projection * view * worldPositionHomogeneous;
 }
