@@ -22,7 +22,7 @@ struct PhotonBox {
     float halfExtent;
     int firstCausticLayer;
     std::array<float, 6> faceAreas;
-    std::array<float, 6> facePointSizes;
+    std::array<float, 6> facePointSizeScales;
 };
 
 struct BoxIntersection {
@@ -201,9 +201,7 @@ inline bool intersectBox(const glm::vec3& origin,
 
 inline PhotonBox createPhotonBox(const glm::mat4& model,
                                  int firstCausticLayer,
-                                 float halfExtent,
-                                 float photonCellArea,
-                                 int mapResolution)
+                                 float halfExtent)
 {
     const glm::mat3 linearTransform(model);
     const float edgeLength = 2.0F * halfExtent;
@@ -221,13 +219,9 @@ inline PhotonBox createPhotonBox(const glm::mat4& model,
         glm::length(glm::cross(linearTransform * localEdges[2], linearTransform * localEdges[0]))
     };
 
-    std::array<float, 6> pointSizes{};
-    for (std::size_t face = 0; face < pointSizes.size(); ++face) {
-        pointSizes[face] = std::max(
-            3.0F,
-            std::sqrt(photonCellArea) * static_cast<float>(mapResolution)
-                / std::sqrt(faceAreas[face]) * 1.2F
-        );
+    std::array<float, 6> pointSizeScales{};
+    for (std::size_t face = 0; face < pointSizeScales.size(); ++face) {
+        pointSizeScales[face] = 1.2F / std::sqrt(faceAreas[face]);
     }
 
     return {
@@ -235,7 +229,7 @@ inline PhotonBox createPhotonBox(const glm::mat4& model,
         halfExtent,
         firstCausticLayer,
         faceAreas,
-        pointSizes
+        pointSizeScales
     };
 }
 
@@ -332,7 +326,11 @@ inline std::vector<std::vector<PhotonHit>> tracePhotons(
                 );
                 hitEnergy = photonFlux * static_cast<float>(mapResolution * mapResolution)
                     / faceArea;
-                hitPointSize = box.facePointSizes[face];
+                hitPointSize = std::max(
+                    3.0F,
+                    std::sqrt(photonCellArea) * static_cast<float>(mapResolution)
+                        * box.facePointSizeScales[face]
+                );
             }
 
             if (hitLayer >= 0 && hitLayer < layerCount) {

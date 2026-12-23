@@ -13,9 +13,11 @@ find_package(OpenGL REQUIRED)
 find_package(glad CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
 
 add_executable(WaterCausticsRendering
     src/main.cpp
+    src/debug_ui.cpp
 )
 
 target_compile_features(WaterCausticsRendering PRIVATE cxx_std_17)
@@ -32,6 +34,7 @@ target_link_libraries(WaterCausticsRendering PRIVATE
     glad::glad
     glfw
     glm::glm
+    imgui::imgui
     OpenGL::GL
 )
 

@@ -6,6 +6,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "water_caustics/camera.hpp"
+#include "water_caustics/debug_ui.hpp"
 #include "water_caustics/photon_tracer.hpp"
 #include "water_caustics/scene.hpp"
 
@@ -24,11 +25,9 @@ using water_caustics::render::CameraState;
 using water_caustics::render::cameraKeyCallback;
 using water_caustics::render::getCameraSettings;
 
-constexpr GLuint waterGridSubdivisions = 300;
-constexpr GLuint photonGridSubdivisions = 300;
+constexpr GLuint waterGridSubdivisions = 200;
 constexpr float waterGridHalfExtent = 8.0F;
 constexpr GLsizei causticMapResolution = 256;
-constexpr float waterWaveAmplitude = 0.2F;
 constexpr float floorHeight = -2.5F;
 constexpr float testCubeHalfExtent = 0.75F;
 
@@ -335,6 +334,7 @@ int main()
     }
 
     CameraState cameraState;
+    water_caustics::render::DebugUiSettings uiSettings;
     glfwSetWindowUserPointer(window, &cameraState);
     glfwSetKeyCallback(window, cameraKeyCallback);
     glfwSetWindowTitle(
@@ -450,9 +450,6 @@ int main()
     const glm::vec3 lightDirection = glm::normalize(glm::vec3(-0.8F, 0.5F, 0.1F));
     const glm::vec2 causticFloorOrigin(-waterGridHalfExtent);
     const glm::vec2 causticFloorExtent(2.0F * waterGridHalfExtent);
-    const float photonSpacing = (2.0F * waterGridHalfExtent)
-        / static_cast<float>(photonGridSubdivisions);
-    const float photonCellArea = photonSpacing * photonSpacing;
     const auto& seabedObjects = water_caustics::render::getSeabedObjects();
     std::vector<glm::mat4> seabedModels;
     std::vector<water_caustics::render::PhotonBox> seabedPhotonBoxes;
@@ -464,18 +461,14 @@ int main()
         seabedPhotonBoxes.push_back(water_caustics::render::createPhotonBox(
             model,
             1 + static_cast<int>((index + 1) * 6),
-            testCubeHalfExtent,
-            photonCellArea,
-            causticMapResolution
+            testCubeHalfExtent
         ));
     }
     const std::vector<water_caustics::render::PhotonBox> testPhotonBoxes = {
         water_caustics::render::createPhotonBox(
             cubeModel,
             1,
-            testCubeHalfExtent,
-            photonCellArea,
-            causticMapResolution
+            testCubeHalfExtent
         )
     };
     GLuint vertexArray = 0;
@@ -611,8 +604,28 @@ int main()
     glUseProgram(shaderProgram);
     glUniform3fv(lightDirectionLocation, 1, glm::value_ptr(lightDirection));
 
+    water_caustics::render::DebugUi debugUi;
+    if (!debugUi.initialize(window)) {
+        const GLuint buffers[] = {vertexBuffer, indexBuffer, floorVertexBuffer, cubeVertexBuffer,
+                                  photonVertexBuffer};
+        glDeleteBuffers(5, buffers);
+        const GLuint vertexArrays[] = {
+            vertexArray, floorVertexArray, cubeVertexArray, photonVertexArray
+        };
+        glDeleteVertexArrays(4, vertexArrays);
+        glDeleteFramebuffers(1, &causticsFramebuffer);
+        glDeleteTextures(1, &causticsTexture);
+        glDeleteProgram(shaderProgram);
+        glDeleteProgram(photonProgram);
+        glfwDestroyWindow(window);
+        glfwTerminate();
+        return EXIT_FAILURE;
+    }
+
     while (glfwWindowShouldClose(window) == GLFW_FALSE) {
         glfwGetFramebufferSize(window, &framebufferWidth, &framebufferHeight);
+        debugUi.beginFrame();
+        debugUi.draw(cameraState, uiSettings);
         const float currentTime = static_cast<float>(glfwGetTime());
         const auto& photonBoxes = cameraState.scene
                 == water_caustics::render::ScenePreset::Seabed
@@ -624,9 +637,9 @@ int main()
             causticLayerCount,
             waterGridHalfExtent,
             floorHeight,
-            photonGridSubdivisions,
+            uiSettings.photonGridSubdivisions,
             causticMapResolution,
-            waterWaveAmplitude,
+            uiSettings.waveAmplitude,
             lightDirection
         );
 
@@ -712,7 +725,7 @@ int main()
         glUniform3f(surfaceColorLocation, 0.29F, 0.24F, 0.17F);
         glUniform1f(surfaceOpacityLocation, 1.0F);
         glUniform1f(specularStrengthLocation, 0.05F);
-        glUniform1f(causticStrengthLocation, 1.0F);
+        glUniform1f(causticStrengthLocation, uiSettings.causticStrength);
         glUniform1i(useVertexNormalsLocation, GL_FALSE);
         glBindVertexArray(floorVertexArray);
         glDrawArrays(GL_TRIANGLES, 0, 6);
@@ -724,7 +737,7 @@ int main()
             glUniform3f(surfaceColorLocation, 0.72F, 0.32F, 0.12F);
             glUniform1f(surfaceOpacityLocation, 1.0F);
             glUniform1f(specularStrengthLocation, 0.12F);
-            glUniform1f(causticStrengthLocation, 1.0F);
+            glUniform1f(causticStrengthLocation, uiSettings.causticStrength);
             glUniform1i(causticObjectLayerLocation, 1);
             glUniform1i(useVertexNormalsLocation, GL_TRUE);
             glBindVertexArray(cubeVertexArray);
@@ -733,7 +746,7 @@ int main()
             glUniform1f(waveAmplitudeLocation, 0.0F);
             glUniform1f(surfaceOpacityLocation, 1.0F);
             glUniform1f(specularStrengthLocation, 0.08F);
-            glUniform1f(causticStrengthLocation, 1.0F);
+            glUniform1f(causticStrengthLocation, uiSettings.causticStrength);
             glUniform1i(useVertexNormalsLocation, GL_TRUE);
             glBindVertexArray(cubeVertexArray);
 
@@ -755,7 +768,7 @@ int main()
         if (cameraState.showWaterSurface) {
             glUniformMatrix4fv(modelLocation, 1, GL_FALSE, glm::value_ptr(waterModel));
             glUniformMatrix3fv(normalMatrixLocation, 1, GL_FALSE, glm::value_ptr(waterNormalMatrix));
-            glUniform1f(waveAmplitudeLocation, waterWaveAmplitude);
+            glUniform1f(waveAmplitudeLocation, uiSettings.waveAmplitude);
             glUniform3f(surfaceColorLocation, 0.08F, 0.52F, 0.68F);
             glUniform1f(surfaceOpacityLocation, 0.52F);
             glUniform1f(specularStrengthLocation, 0.45F);
@@ -770,6 +783,7 @@ int main()
             );
         }
 
+        debugUi.render();
         glfwSwapBuffers(window);
         glfwPollEvents();
     }
@@ -785,6 +799,7 @@ int main()
     glDeleteTextures(1, &causticsTexture);
     glDeleteProgram(shaderProgram);
     glDeleteProgram(photonProgram);
+    debugUi.shutdown();
     glfwDestroyWindow(window);
     glfwTerminate();
     return EXIT_SUCCESS;

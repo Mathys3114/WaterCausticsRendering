@@ -59,7 +59,7 @@ void testRayStartingInsideUsesExitFace()
 void testPhotonStopsAtFirstBoxBeforeFloor()
 {
     const glm::mat4 model = glm::translate(glm::mat4(1.0F), {0.0F, -1.0F, 0.0F});
-    const auto box = water_caustics::render::createPhotonBox(model, 1, 0.75F, 0.04F, 8);
+    const auto box = water_caustics::render::createPhotonBox(model, 1, 0.75F);
     const auto hits = water_caustics::render::tracePhotons(
         0.0F,
         {box},
