@@ -25,6 +25,7 @@ set_target_properties(WaterCausticsRendering PROPERTIES
 )
 target_compile_definitions(WaterCausticsRendering PRIVATE
     WATER_CAUSTICS_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+    WATER_CAUSTICS_WAVE_PARAMETERS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/include/water_caustics/wave_parameters.inc"
 )
 
 target_link_libraries(WaterCausticsRendering PRIVATE

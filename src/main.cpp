@@ -25,7 +25,7 @@ using water_caustics::render::cameraKeyCallback;
 using water_caustics::render::getCameraSettings;
 
 constexpr GLuint waterGridSubdivisions = 300;
-constexpr GLuint photonGridSubdivisions = 160;
+constexpr GLuint photonGridSubdivisions = 300;
 constexpr float waterGridHalfExtent = 8.0F;
 constexpr GLsizei causticMapResolution = 256;
 constexpr float waterWaveAmplitude = 0.2F;
@@ -58,6 +58,19 @@ bool expandWaveInclude(std::string& shaderSource, const std::string& waveSource)
     }
 
     shaderSource.replace(includePosition, includeDirective.size(), waveSource);
+    return true;
+}
+
+bool expandWaveParameters(std::string& waveSource, const std::string& parametersSource)
+{
+    const std::string includeDirective = "#include \"wave_parameters.inc\"";
+    const std::size_t includePosition = waveSource.find(includeDirective);
+    if (includePosition == std::string::npos) {
+        std::cerr << "Failed to find the shared Gerstner wave parameters include.\n";
+        return false;
+    }
+
+    waveSource.replace(includePosition, includeDirective.size(), parametersSource);
     return true;
 }
 
@@ -291,12 +304,15 @@ int main()
     std::string photonVertexSource;
     std::string photonFragmentSource;
     std::string waveSource;
+    std::string waveParametersSource;
     const std::string shaderDirectory = WATER_CAUSTICS_SHADER_DIR;
     if (!loadShaderSource(shaderDirectory + "/quad.vert", vertexSource)
         || !loadShaderSource(shaderDirectory + "/quad.frag", fragmentSource)
         || !loadShaderSource(shaderDirectory + "/caustics.vert", photonVertexSource)
         || !loadShaderSource(shaderDirectory + "/caustics.frag", photonFragmentSource)
         || !loadShaderSource(shaderDirectory + "/wave.glsl", waveSource)
+        || !loadShaderSource(WATER_CAUSTICS_WAVE_PARAMETERS_FILE, waveParametersSource)
+        || !expandWaveParameters(waveSource, waveParametersSource)
         || !expandWaveInclude(vertexSource, waveSource)) {
         return EXIT_FAILURE;
     }
@@ -431,7 +447,7 @@ int main()
         glm::vec3(0.0F, floorHeight + testCubeHalfExtent, 0.0F)
     );
     const glm::mat3 cubeNormalMatrix = glm::inverseTranspose(glm::mat3(cubeModel));
-    const glm::vec3 lightDirection = glm::normalize(glm::vec3(-0.4F, 0.3F, 0.1F));
+    const glm::vec3 lightDirection = glm::normalize(glm::vec3(-0.8F, 0.5F, 0.1F));
     const glm::vec2 causticFloorOrigin(-waterGridHalfExtent);
     const glm::vec2 causticFloorExtent(2.0F * waterGridHalfExtent);
     const float photonSpacing = (2.0F * waterGridHalfExtent)

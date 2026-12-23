@@ -77,6 +77,20 @@ void testPhotonStopsAtFirstBoxBeforeFloor()
     assert(hits[3][0].energy > 0.0F);
 }
 
+void testGerstnerWaveChangesPhotonDirectionOverTime()
+{
+    const auto firstWave = water_caustics::render::detail::evaluateWave({1.3F, -0.7F}, 0.0F, 0.2F);
+    const auto laterWave = water_caustics::render::detail::evaluateWave({1.3F, -0.7F}, 1.0F, 0.2F);
+    const glm::vec3 firstNormal = glm::normalize(glm::cross(firstWave.tangentZ, firstWave.tangentX));
+    const glm::vec3 laterNormal = glm::normalize(glm::cross(laterWave.tangentZ, laterWave.tangentX));
+    const glm::vec3 light = glm::normalize(glm::vec3(-0.8F, 0.5F, 0.1F));
+    const glm::vec3 firstRay = glm::refract(-light, firstNormal, 0.8F / 1.333F);
+    const glm::vec3 laterRay = glm::refract(-light, laterNormal, 0.8F / 1.333F);
+
+    assert(glm::length(firstWave.displacement - laterWave.displacement) > 0.001F);
+    assert(glm::length(firstRay - laterRay) > 0.0001F);
+}
+
 }
 
 int main()
@@ -85,4 +99,5 @@ int main()
     testParallelRayMissesBox();
     testRayStartingInsideUsesExitFace();
     testPhotonStopsAtFirstBoxBeforeFloor();
+    testGerstnerWaveChangesPhotonDirectionOverTime();
 }

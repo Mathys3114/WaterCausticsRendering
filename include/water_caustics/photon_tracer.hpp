@@ -54,9 +54,9 @@ inline float random01(float seed)
     return value - std::floor(value);
 }
 
-inline const std::array<WaveParameters, 6>& waveParameters()
+inline const auto& waveParameters()
 {
-    static const std::array<WaveParameters, 6> parameters = [] {
+    static const auto parameters = [] {
         struct BaseWave {
             glm::vec2 direction;
             float wavelength;
@@ -66,24 +66,23 @@ inline const std::array<WaveParameters, 6>& waveParameters()
             float seed;
         };
         constexpr BaseWave baseWaves[] = {
-            {{0.8F, 0.6F}, 2.5F, 0.80F, 0.20F, 0.65F, 1.0F},
-            {{-0.2F, 1.0F}, 3.4F, 0.66F, 0.27F, 0.70F, 2.0F},
-            {{0.3F, 0.1F}, 2.5F, 0.80F, 0.10F, 0.65F, 3.0F},
-            {{-0.2F, 1.0F}, 3.4F, 0.66F, 0.27F, 0.70F, 4.0F},
-            {{-0.8F, 0.6F}, 3.5F, 0.80F, 0.10F, 0.65F, 5.0F},
-            {{-0.2F, 0.0F}, 3.4F, 0.66F, 0.27F, 0.70F, 6.0F}
+#define GERSTNER_WAVE(directionX, directionZ, wavelength, phaseSpeed, amplitudeWeight, choppiness, seed) \
+    {{directionX, directionZ}, wavelength, phaseSpeed, amplitudeWeight, choppiness, seed},
+#include "water_caustics/wave_parameters.inc"
+#undef GERSTNER_WAVE
         };
 
-        std::array<WaveParameters, 6> result{};
+        std::array<WaveParameters, sizeof(baseWaves) / sizeof(baseWaves[0])> result{};
         for (std::size_t index = 0; index < result.size(); ++index) {
             const BaseWave& base = baseWaves[index];
+            const glm::vec2 baseDirection = glm::normalize(base.direction);
             const float angle = (random01(base.seed) - 0.5F) * 0.18F;
             const float angleCosine = std::cos(angle);
             const float angleSine = std::sin(angle);
             result[index] = {
                 glm::vec2(
-                    angleCosine * base.direction.x - angleSine * base.direction.y,
-                    angleSine * base.direction.x + angleCosine * base.direction.y
+                    angleCosine * baseDirection.x - angleSine * baseDirection.y,
+                    angleSine * baseDirection.x + angleCosine * baseDirection.y
                 ),
                 base.wavelength * (0.95F + 0.1F * random01(base.seed + 1.0F)),
                 base.phaseSpeed * (0.97F + 0.06F * random01(base.seed + 2.0F)),
@@ -91,7 +90,6 @@ inline const std::array<WaveParameters, 6>& waveParameters()
                 base.choppiness,
                 6.2831853F * random01(base.seed + 4.0F)
             };
-            result[index].direction = glm::normalize(result[index].direction);
         }
         return result;
     }();
